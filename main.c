@@ -27,6 +27,9 @@
 #include <stdio.h>
 #include <stdint.h>
 
+// if you want to remove stdint header, you can uncomment this on some systems:
+// #define uint64_t unsigned long long
+
 // p1 and p2 are "position 1" and position "2"
 
 #define bool int
@@ -151,6 +154,15 @@ bool move_pawn(uint64_t p1, uint64_t p2) {
     return true;
   }
 
+  // capture (TODO: implement en passant here)
+  if( !is_blank // finish here 
+      ( white_pawn ^ (white_pieces & p2 ) ) && 
+      ( !same_column(p1, 0) && add_lines( add_columns(p1, -1), aux1 ) == p2 ) || 
+      ( !same_column(p1, 7) && add_lines( add_columns(p1,  1), aux1 ) == p2 )
+  ) {
+    
+  }
+
   // two square move
   if( add_lines(p1, aux2) == p2 &&
       is_blank( p2 ) &&
@@ -166,7 +178,6 @@ bool move_pawn(uint64_t p1, uint64_t p2) {
     last_move[1] = p2;
     return true;
   }
-  
 
   return false;
 }

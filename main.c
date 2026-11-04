@@ -1,26 +1,26 @@
 /*
-*           .-'-.         
-*           \   /         
-*         .-'''''-.       
-*       \/\_/\_/\_/\/     
-*        \         /      
-*         \       /       
-*         /       \       
-*       __|-------|__     
-*      /_____________\    
-*          |     |        
-*          \     /        
-*          |     |        
-*          |     |        
-*          /     \        
-*          |     |        
-*         /       \       
-*        /         \      
-*        \         /      
-*      .-'         '-.    
-*      \             /    
+*           .-'-.
+*           \   /
+*         .-'''''-.
+*       \/\_/\_/\_/\/
+*        \         /
+*         \       /
+*         /       \
+*       __|-------|__
+*      /_____________\
+*          |     |
+*          \     /
+*          |     |
+*          |     |
+*          /     \
+*          |     |
+*         /       \
+*        /         \
+*        \         /
+*      .-'         '-.
+*      \             /
 *  ..--''           ''--..
-*   \___________________/ 
+*   \___________________/
 *
 */
 
@@ -36,6 +36,16 @@
 #define true 1
 #define false 0
 
+uint16_t  // piece types
+// theses values are very important, dont change then.
+  wkt = 0xC0FE, bkt = 0x1DEA,  // king
+  wqt = 0xAC1D, bqt = 0xDA7E,  // queen
+  wrt = 0x5EED, brt = 0xDEAD,  // rook
+  wbt = 0x5AFE, bbt = 0xFADE,  // bishop
+  wnt = 0xBABE, bnt = 0xC0DE,  // horse
+  wpt = 0xFACE, bpt = 0xD05E,  // pawn
+  nnt = 0x0000;                // none
+
 uint64_t 
   wk, bk,  // king
   wq, bq,  // queen
@@ -46,17 +56,38 @@ uint64_t
   ms;      // already moved squares
 
 uint64_t last_move[2];
+uint16_t last_piece_moved;
+uint16_t last_piece_captured;
+bool last_piece_origin_first_move;
 
-#define same_line(p1, p2)    ( (p1) % 8 == (p2) % 8 )
-#define same_column(p1, p2)  ( (p1) / 8 == (p2) / 8 )
-#define coord_to_mask_bit(l, c) ( 1ULL << ( (l) * 8 + (c) - 9 ) )
-#define add_lines(p1, n)     ( (n) > 0 ? (p1) << (8 * (n)) : (p1) >> (8 * (-n)) )
-#define add_columns(p1, n)   ( (n) > 0 ? (p1) << (n) : (p1) >> (-n) )
-#define is_blank(p1)         ( ! ( (p1) & ( white_pieces | black_pieces ) ) )
-#define white_pieces         ( wk|wq|wr|wb|wn|wp )
-#define black_pieces         ( bk|bq|br|bb|bn|bp )
-#define all_pieces           ( white_pieces | black_pieces )
-
+#define same_row(p1, p2)         ( (p1) / 8 == (p2) / 8 )
+#define same_column(p1, p2)      ( (p1) % 8 == (p2) % 8 )
+#define coord_to_mask_bit(l, c)  ( 1ULL << ( (l) * 8 + (c) - 9 ) )
+#define add_rows(p, n)           ( (n) > 0 ? (p) << (8 * (n)) : (p) >> (8 * (-n)) )
+#define add_columns(p, n)        ( (n) > 0 ? (p) << (n) : (p) >> (-n) )
+#define is_blank(p)              ( ! ( (p) & ( white_pieces | black_pieces ) ) )
+#define white_pieces             ( wk|wq|wr|wb|wn|wp )
+#define black_pieces             ( bk|bq|br|bb|bn|bp )
+#define all_pieces               ( white_pieces | black_pieces )
+#define col_1                    0
+#define col_8                    7
+#define row_1                    0
+#define row_8                    1ULL << ( 8 * 7 )
+#define bitmask_to_coord(p)
+#define clean_square(p) do { \
+    wk &= ~(p); \
+    wq &= ~(p); \
+    wr &= ~(p); \
+    wb &= ~(p); \
+    wn &= ~(p); \
+    wp &= ~(p); \
+    bk &= ~(p); \
+    bq &= ~(p); \
+    br &= ~(p); \
+    bb &= ~(p); \
+    bn &= ~(p); \
+    bp &= ~(p); \
+} while(0)
 
 void show_table(bool orientation_white_on_bottom) { // true -> white on the bottom, false -> black on the bottom
   // logic to iterate from 0 to 63 or from 63 to 0.
@@ -111,7 +142,7 @@ void show_table(bool orientation_white_on_bottom) { // true -> white on the bott
 }
 
 void initialize_board() {
-  wp = bp = wr = br = wn = bn = wb = bb = wq = bq = wk = bk = 0;
+  wp = bp = wr = br = wn = bn = wb = bb = wq = bq = wk = bk = ms = 0;
 
   wp |= 0b11111111ULL << 8 * 1;
   bp |= 0b11111111ULL << 8 * 6;
@@ -141,54 +172,127 @@ bool move_pawn(uint64_t p1, uint64_t p2) {
   aux2 = white_pawn ? 2 : -2;
 
   // normal move
-  if( add_lines(p1, aux1) == p2 &&
+  if( (
+        !( white_pawn ? same_row(p1, row_8) : same_row(p1, row_1) ) &&
+        add_rows(p1, aux1) == p2
+      ) &&
       is_blank( p2 )
   ) {
     if(white_pawn)
       wp = (wp | p2) ^ p1;
     else
       bp = (bp | p2) ^ p1;
-    ms &= ~p1;
+    
+    if (ms & p1) {
+      last_piece_origin_first_move = false;
+    } else {
+      last_piece_origin_first_move = true;
+    }
+
+    ms |= p1;
     last_move[0] = p1;
     last_move[1] = p2;
+    last_piece_moved = white_pawn ? wpt : bpt;
     return true;
   }
 
-  // capture (TODO: implement en passant here)
-  if( !is_blank // finish here 
-      ( white_pawn ^ (white_pieces & p2 ) ) && 
-      ( !same_column(p1, 0) && add_lines( add_columns(p1, -1), aux1 ) == p2 ) || 
-      ( !same_column(p1, 7) && add_lines( add_columns(p1,  1), aux1 ) == p2 )
-  ) {
-    
-  }
-
   // two square move
-  if( add_lines(p1, aux2) == p2 &&
+  if( !( white_pawn ? same_row(p1, row_8) : same_row(p1, row_1) ) &&
+      !( white_pawn ? same_row(p1, add_rows(row_8, -1)) : same_row(p1, add_rows(row_1, 1)) ) &&
+      add_rows(p1, aux2) == p2 &&
       is_blank( p2 ) &&
-      is_blank( add_lines(p1, aux1) ) &&
+      is_blank( add_rows(p1, aux1) ) &&
       !(p1 & ms)
   ) {
     if(white_pawn)
       wp = (wp | p2) ^ p1;
     else
       bp = (bp | p2) ^ p1;
+    
+    if (ms & p1) {
+      last_piece_origin_first_move = false;
+    } else {
+      last_piece_origin_first_move = true;
+    }
+
     ms |= p1;
     last_move[0] = p1;
     last_move[1] = p2;
+    last_piece_moved = white_pawn ? wpt : bpt;
+
     return true;
+  }
+
+  // capture
+  if
+  ( (
+      ( !(same_column(p1, col_8))  &&  (same_column(add_columns(p1,  1), p2)) ) ||
+      ( !(same_column(p1, col_1))  &&  (same_column(add_columns(p1, -1), p2)) )
+    ) && (
+      (
+        same_row(add_rows(p1, aux1), p2) &&
+        ( white_pawn ? (p2 & black_pieces) : (p2 & white_pieces) )
+      ) ||
+      (
+        is_blank(p2) &&
+        !( same_row(p2, white_pawn ? row_1 : row_8) ) &&
+        !( same_row(p2, white_pawn ? add_rows(row_1, 1) : add_rows(row_8, -1) ) ) &&
+        last_move[0] == add_rows(p2, -aux2) && 
+        last_move[1] == p2
+      )
+    )
+  ) {
+    if(!is_blank(p2)) {
+      clean_square(p2);
+      if(white_pawn) {
+        wp = (wp | p2) ^ p1;
+      } else {
+        bp = (bp | p2) ^ p1;
+      }
+    } else {
+      clean_square(add_rows(p2, -aux1));
+      if(white_pawn) {
+        wp = (wp | p2) ^ p1;
+      } else {
+        bp = (bp | p2) ^ p1;
+      }
+    }
+
+    if (ms & p1) {
+      last_piece_origin_first_move = false;
+    } else {
+      last_piece_origin_first_move = true;
+    }
+
+    ms |= p1;
+    last_move[0] = p1;
+    last_move[1] = p2;
+    last_piece_moved = white_pawn ? wpt : bpt;
+
+    return true;
+
   }
 
   return false;
 }
 
+
+bool move_knight(uint64_t p1, uint64_t p2) {
+
+}
+
+
 int main(int argc, char** argv) {
   initialize_board();
-  show_table(true);
-  move_pawn(coord_to_mask_bit(2, 2), coord_to_mask_bit(4,2));
-  move_pawn(coord_to_mask_bit(4, 2), coord_to_mask_bit(5,2));
-  move_pawn(coord_to_mask_bit(7, 5), coord_to_mask_bit(5,5));
-  move_pawn(coord_to_mask_bit(7, 3), coord_to_mask_bit(6,3));
-  show_table(true);
+  int p1c, p1l, p2c, p2l;
+  while (true) {
+    show_table(true);
+    printf("enter p1: ");
+    scanf("%d%d", &p1l, &p1c);
+    printf("enter p2: ");
+    scanf("%d%d", &p2l, &p2c);
+    move_pawn(coord_to_mask_bit(p1l, p1c), coord_to_mask_bit(p2l, p2c));
+  }
+
   return 0;
 }
